@@ -1,0 +1,236 @@
+package com.projectpc.app.ui.screens
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.projectpc.app.model.VmRuntimeState
+import com.projectpc.app.vm.VncClient
+import kotlinx.coroutines.launch
+
+@Composable
+fun DesktopScreen(
+    vncClient: VncClient,
+    vmRuntimeState: VmRuntimeState,
+    vmLogs: List<String>,
+    onReconnect: () -> Unit,
+    onReboot: () -> Unit,
+    onShutdown: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val framebuffer by vncClient.framebuffer.collectAsState()
+    val connected by vncClient.connected.collectAsState()
+    val lastError by vncClient.lastError.collectAsState()
+
+    var fullscreen by remember { mutableStateOf(false) }
+    var showPowerMenu by remember { mutableStateOf(false) }
+    var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
+
+    DisposableEffect(fullscreen) {
+        val window = (context as? Activity)?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (fullscreen) {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        val bmp = framebuffer
+        if (bmp != null && connected) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Windows 11 Desktop (VNC)",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { viewSize = it }
+                    .pointerInput(bmp.width, bmp.height, viewSize) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                val x = ((offset.x / viewSize.width) * bmp.width).toInt()
+                                val y = ((offset.y / viewSize.height) * bmp.height).toInt()
+                                scope.launch {
+                                    vncClient.sendPointerEvent(x, y, 1) // left down
+                                    vncClient.sendPointerEvent(x, y, 0) // left up
+                                }
+                            },
+                            onLongPress = { offset ->
+                                val x = ((offset.x / viewSize.width) * bmp.width).toInt()
+                                val y = ((offset.y / viewSize.height) * bmp.height).toInt()
+                                scope.launch {
+                                    vncClient.sendPointerEvent(x, y, 4) // right down
+                                    vncClient.sendPointerEvent(x, y, 0) // right up
+                                }
+                            }
+                        )
+                    }
+                    .pointerInput(bmp.width, bmp.height, viewSize) {
+                        detectDragGestures { change, _ ->
+                            val x = ((change.position.x / viewSize.width) * bmp.width).toInt()
+                            val y = ((change.position.y / viewSize.height) * bmp.height).toInt()
+                            scope.launch {
+                                vncClient.sendPointerEvent(x, y, 0)
+                            }
+                        }
+                    }
+            )
+        } else {
+            // Honest status overlay when QEMU/VNC is not yet connected
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Waiting for QEMU VNC display...",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+                Text(
+                    text = "VM state: $vmRuntimeState${lastError?.let { " · $it" } ?: ""}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.LightGray
+                )
+                if (vmLogs.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xFF1F1F1F),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            vmLogs.takeLast(6).forEach { line ->
+                                Text(
+                                    text = line,
+                                    color = Color(0xFFD0D0D0),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = onReconnect) { Text("Retry VNC") }
+                    Button(onClick = onBack) { Text("Back") }
+                }
+            }
+        }
+
+        // Compact floating toolbar
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.Black.copy(alpha = 0.65f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                IconButton(onClick = { keyboardController?.show() }) {
+                    Icon(Icons.Default.Keyboard, contentDescription = "Keyboard", tint = Color.White)
+                }
+                IconButton(onClick = { fullscreen = !fullscreen }) {
+                    Icon(
+                        if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        contentDescription = "Fullscreen",
+                        tint = Color.White
+                    )
+                }
+                IconButton(onClick = onReconnect) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Reconnect VNC", tint = Color.White)
+                }
+                Box {
+                    IconButton(onClick = { showPowerMenu = true }) {
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = "Power", tint = Color.White)
+                    }
+                    DropdownMenu(
+                        expanded = showPowerMenu,
+                        onDismissRequest = { showPowerMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Restart Windows") },
+                            onClick = {
+                                showPowerMenu = false
+                                onReboot()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Shut down Windows") },
+                            onClick = {
+                                showPowerMenu = false
+                                onShutdown()
+                                onBack()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
