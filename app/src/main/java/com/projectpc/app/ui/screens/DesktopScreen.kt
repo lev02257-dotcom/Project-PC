@@ -4,8 +4,12 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -159,6 +163,27 @@ fun DesktopScreen(
             val termuxCmd = "pkg update -y && pkg install -y qemu-system-aarch64-headless qemu-utils && (pkg install -y swtpm || true)"
             val isoPath = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
                 ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
+            val termuxPerm = "com.termux.permission.RUN_COMMAND"
+            var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+            val termuxPermLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    pendingAction?.invoke()
+                } else {
+                    Toast.makeText(context, "Termux permission denied. Use 'Copy cmd' instead.", Toast.LENGTH_LONG).show()
+                }
+                pendingAction = null
+            }
+            fun runWithTermuxPermission(action: () -> Unit) {
+                val granted = ContextCompat.checkSelfPermission(context, termuxPerm) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    action()
+                } else {
+                    pendingAction = action
+                    termuxPermLauncher.launch(termuxPerm)
+                }
+            }
 
             Column(
                 modifier = Modifier
@@ -208,18 +233,20 @@ fun DesktopScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { TermuxLauncher.installQemuInTermux(context) }
+                        onClick = { runWithTermuxPermission { TermuxLauncher.installQemuInTermux(context) } }
                     ) { Text("Install QEMU") }
                     Button(
                         onClick = {
-                            val vmDir = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main" }
-                                ?: "${context.filesDir.absolutePath}/vms/win11-main"
-                            TermuxLauncher.startWindowsVmInTermux(
-                                context = context,
-                                isoPath = isoPath,
-                                diskPath = "$vmDir/win11.qcow2",
-                                tpmDir = "$vmDir/tpm"
-                            )
+                            runWithTermuxPermission {
+                                val vmDir = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main" }
+                                    ?: "${context.filesDir.absolutePath}/vms/win11-main"
+                                TermuxLauncher.startWindowsVmInTermux(
+                                    context = context,
+                                    isoPath = isoPath,
+                                    diskPath = "$vmDir/win11.qcow2",
+                                    tpmDir = "$vmDir/tpm"
+                                )
+                            }
                         }
                     ) { Text("Start VM") }
                 }
