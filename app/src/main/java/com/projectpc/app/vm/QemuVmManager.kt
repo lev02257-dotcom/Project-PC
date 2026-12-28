@@ -175,7 +175,7 @@ class QemuVmManager(private val context: Context) {
         val qemuBin = findQemuBinary(config.architecture)
         if (qemuBin == null) {
             val msg = "QEMU binary (${config.architecture.qemuBinary}) is not installed on this device."
-            appendLog(msg)
+            if (_logs.value.lastOrNull() != msg) appendLog(msg)
             _state.value = VmRuntimeState.ERROR
             return@withContext Result.failure(IllegalStateException(msg))
         }

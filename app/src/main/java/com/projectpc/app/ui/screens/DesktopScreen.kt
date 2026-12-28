@@ -1,7 +1,11 @@
 package com.projectpc.app.ui.screens
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -151,7 +155,10 @@ fun DesktopScreen(
                     }
             )
         } else {
-            // Honest status overlay when QEMU/VNC is not yet connected
+            val termuxCmd = "pkg update && pkg install -y qemu-system-aarch64-headless qemu-utils edk2-aarch64 swtpm"
+            val isoPath = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
+                ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
+
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -160,52 +167,72 @@ fun DesktopScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Waiting for QEMU VNC display...",
+                    text = "QEMU runtime required to boot Windows 11",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White
                 )
                 Text(
-                    text = "VM state: $vmRuntimeState${lastError?.let { " · $it" } ?: ""}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.LightGray
+                    text = "Saved ISO: $isoPath",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = Color(0xFF9CDCFE)
                 )
+                if (lastError != null && vmRuntimeState == VmRuntimeState.RUNNING) {
+                    Text(
+                        text = "VNC: $lastError",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.LightGray
+                    )
+                }
                 if (vmLogs.isNotEmpty()) {
                     Surface(
                         color = Color(0xFF1F1F1F),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            vmLogs.takeLast(6).forEach { line ->
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            vmLogs.distinct().takeLast(4).forEach { line ->
                                 Text(
                                     text = line,
                                     color = Color(0xFFD0D0D0),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
                                 )
                             }
+                            Text(
+                                text = "Termux: $termuxCmd",
+                                color = Color(0xFF60CDFF),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                            )
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onReconnect) { Text("Retry VNC") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cb.setPrimaryClip(ClipData.newPlainText("Termux QEMU command", termuxCmd))
+                            Toast.makeText(context, "Termux command copied", Toast.LENGTH_SHORT).show()
+                        }
+                    ) { Text("Copy command") }
+                    Button(onClick = onReconnect) { Text("Retry") }
                     Button(onClick = onBack) { Text("Back") }
                 }
             }
         }
 
-        // On-screen sliding virtual mouse cursor (trackpad-style)
-        Icon(
-            imageVector = Icons.Default.NearMe,
-            contentDescription = "Virtual mouse cursor",
-            tint = Color.White,
-            modifier = Modifier
-                .offset { IntOffset(cursorX.roundToInt(), cursorY.roundToInt()) }
-                .size(22.dp)
-        )
+        // Only show sliding mouse cursor & gaming overlay once live VNC desktop is connected
+        if (bmp != null && connected) {
+            Icon(
+                imageVector = Icons.Default.NearMe,
+                contentDescription = "Virtual mouse cursor",
+                tint = Color.White,
+                modifier = Modifier
+                    .offset { IntOffset(cursorX.roundToInt(), cursorY.roundToInt()) }
+                    .size(22.dp)
+            )
 
-        // On-screen gaming controller overlay (auto-shown for "For gaming" profile)
-        if (showGameControls) {
-            GamingOverlayControls(vncClient = vncClient)
+            if (showGameControls) {
+                GamingOverlayControls(vncClient = vncClient)
+            }
         }
 
         // Compact floating toolbar
