@@ -63,6 +63,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.projectpc.app.model.VmRuntimeState
+import com.projectpc.app.vm.TermuxLauncher
 import com.projectpc.app.vm.VncClient
 import kotlinx.coroutines.launch
 
@@ -205,15 +206,32 @@ fun DesktopScreen(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { TermuxLauncher.installQemuInTermux(context) }
+                    ) { Text("Install QEMU") }
+                    Button(
+                        onClick = {
+                            val vmDir = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main" }
+                                ?: "${context.filesDir.absolutePath}/vms/win11-main"
+                            TermuxLauncher.startWindowsVmInTermux(
+                                context = context,
+                                isoPath = isoPath,
+                                diskPath = "$vmDir/win11.qcow2",
+                                tpmDir = "$vmDir/tpm"
+                            )
+                        }
+                    ) { Text("Start VM") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cb.setPrimaryClip(ClipData.newPlainText("Termux QEMU command", termuxCmd))
                             Toast.makeText(context, "Termux command copied", Toast.LENGTH_SHORT).show()
                         }
-                    ) { Text("Copy command") }
-                    Button(onClick = onReconnect) { Text("Retry") }
+                    ) { Text("Copy cmd") }
+                    Button(onClick = onReconnect) { Text("Retry VNC") }
                     Button(onClick = onBack) { Text("Back") }
                 }
             }
