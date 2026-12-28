@@ -19,7 +19,12 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.SportsEsports
 import com.projectpc.app.ui.components.GamingOverlayControls
 import androidx.compose.material3.Button
@@ -80,6 +85,8 @@ fun DesktopScreen(
     var showPowerMenu by remember { mutableStateOf(false) }
     var showGameControls by remember { mutableStateOf(isGamingProfile) }
     var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
+    var cursorX by remember { mutableStateOf(300f) }
+    var cursorY by remember { mutableStateOf(200f) }
 
     DisposableEffect(fullscreen) {
         val window = (context as? Activity)?.window
@@ -131,9 +138,12 @@ fun DesktopScreen(
                         )
                     }
                     .pointerInput(bmp.width, bmp.height, viewSize) {
-                        detectDragGestures { change, _ ->
-                            val x = ((change.position.x / viewSize.width) * bmp.width).toInt()
-                            val y = ((change.position.y / viewSize.height) * bmp.height).toInt()
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            cursorX = (cursorX + dragAmount.x).coerceIn(0f, viewSize.width.toFloat())
+                            cursorY = (cursorY + dragAmount.y).coerceIn(0f, viewSize.height.toFloat())
+                            val x = ((cursorX / viewSize.width) * bmp.width).toInt()
+                            val y = ((cursorY / viewSize.height) * bmp.height).toInt()
                             scope.launch {
                                 vncClient.sendPointerEvent(x, y, 0)
                             }
@@ -182,6 +192,16 @@ fun DesktopScreen(
                 }
             }
         }
+
+        // On-screen sliding virtual mouse cursor (trackpad-style)
+        Icon(
+            imageVector = Icons.Default.NearMe,
+            contentDescription = "Virtual mouse cursor",
+            tint = Color.White,
+            modifier = Modifier
+                .offset { IntOffset(cursorX.roundToInt(), cursorY.roundToInt()) }
+                .size(22.dp)
+        )
 
         // On-screen gaming controller overlay (auto-shown for "For gaming" profile)
         if (showGameControls) {
