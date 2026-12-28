@@ -156,7 +156,7 @@ fun DesktopScreen(
                     }
             )
         } else {
-            val termuxCmd = "pkg update && pkg install -y qemu-system-aarch64-headless qemu-utils edk2-aarch64 swtpm"
+            val termuxCmd = "pkg update -y && pkg install -y qemu-system-aarch64-headless qemu-utils && (pkg install -y swtpm || true)"
             val isoPath = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
                 ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
 

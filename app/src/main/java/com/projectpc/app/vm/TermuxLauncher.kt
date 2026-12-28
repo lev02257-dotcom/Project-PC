@@ -25,7 +25,7 @@ object TermuxLauncher {
     }
 
     fun installQemuInTermux(context: Context) {
-        val script = "pkg update -y && pkg install -y qemu-system-aarch64-headless qemu-utils edk2-aarch64 swtpm && echo 'Project PC: QEMU + UEFI + TPM 2.0 installed! Return to Project PC and tap Start VM.'"
+        val script = "pkg update -y && pkg install -y qemu-system-aarch64-headless qemu-utils && (pkg install -y swtpm || true) && echo 'Project PC: QEMU installed! Return to Project PC and tap Start VM.'"
         sendShellCommand(context, script, background = false)
     }
 
@@ -40,12 +40,13 @@ object TermuxLauncher {
         val script = buildString {
             append("mkdir -p \"\$(dirname '$diskPath')\" '$tpmDir' && ")
             append("if [ ! -f '$diskPath' ]; then qemu-img create -f qcow2 '$diskPath' 64G; fi && ")
-            append("rm -f '$tpmDir/swtpm-sock' && ")
-            append("swtpm socket --tpmstate dir='$tpmDir' --ctrl type=unixio,path='$tpmDir/swtpm-sock' --tpm2 --daemon && ")
+            append("EFI=\$(ls /data/data/com.termux/files/usr/share/qemu/edk2-aarch64-code.fd /data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd 2>/dev/null | head -n1) && ")
+            append("TPM_ARGS='' && ")
+            append("if command -v swtpm >/dev/null 2>&1; then rm -f '$tpmDir/swtpm-sock' && swtpm socket --tpmstate dir='$tpmDir' --ctrl type=unixio,path='$tpmDir/swtpm-sock' --tpm2 --daemon && TPM_ARGS=\"-chardev socket,id=chrtpm,path='$tpmDir/swtpm-sock' -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis-device,tpmdev=tpm0\"; fi && ")
             append("qemu-system-aarch64 ")
             append("-machine virt,gic-version=3 -accel tcg,thread=multi -cpu cortex-a76 ")
             append("-smp $cpuCores -m $ramMb ")
-            append("-bios /data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd ")
+            append("-bios \"\$EFI\" ")
             append("-drive file='$diskPath',format=qcow2,if=virtio ")
             if (isoPath.isNotBlank()) {
                 append("-cdrom '$isoPath' -boot d ")
@@ -54,9 +55,7 @@ object TermuxLauncher {
             }
             append("-device qemu-xhci -device usb-kbd -device usb-tablet -device ramfb ")
             append("-netdev user,id=net0 -device virtio-net-pci,netdev=net0 ")
-            append("-chardev socket,id=chrtpm,path='$tpmDir/swtpm-sock' ")
-            append("-tpmdev emulator,id=tpm0,chardev=chrtpm ")
-            append("-device tpm-tis-device,tpmdev=tpm0 ")
+            append("\$TPM_ARGS ")
             append("-vnc 127.0.0.1:0 -qmp tcp:127.0.0.1:4444,server,nowait")
         }
         sendShellCommand(context, script, background = false)
