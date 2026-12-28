@@ -14,6 +14,7 @@ import com.projectpc.app.model.VmConfig
 import com.projectpc.app.model.VmRuntimeState
 import com.projectpc.app.system.HardwareInspector
 import com.projectpc.app.system.IsoDownloadManager
+import com.projectpc.app.system.IsoDownloadService
 import com.projectpc.app.vm.ProvisioningGenerator
 import com.projectpc.app.vm.QemuVmManager
 import com.projectpc.app.vm.VncClient
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -139,34 +141,40 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
             val isoFile = vmManager.getIsoFile()
             val url = _isoUrl.value.trim()
 
-            // Stage 1: Downloading Windows 11 ISO (or verify local ISO)
+            // Stage 1: Downloading Windows 11 ISO in background foreground service (or verify local ISO)
             if (url.isNotEmpty()) {
                 _installState.value = InstallProgressState(
                     stage = InstallStage.DOWNLOADING_ISO,
-                    statusDetail = "Connecting to official Microsoft server...",
-                    logs = listOf("Starting official Windows 11 download from $url")
+                    statusDetail = "Downloading in background (see notification)...",
+                    logs = listOf("Starting background download via IsoDownloadService from $url")
                 )
-                val downloadResult = downloader.downloadIso(url, isoFile) { update ->
-                    val pct = if (update.totalBytes > 0L) {
-                        (update.bytesDownloaded.toFloat() / update.totalBytes.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-                    _installState.update {
-                        it.copy(
-                            stage = InstallStage.DOWNLOADING_ISO,
-                            stageProgress = pct,
-                            overallProgress = pct * 0.55f,
-                            bytesDownloaded = update.bytesDownloaded,
-                            totalBytes = update.totalBytes,
-                            speedBytesPerSec = update.speedBytesPerSec,
-                            etaSeconds = update.etaSeconds,
-                            statusDetail = "Downloading official Windows 11 ISO..."
-                        )
+                IsoDownloadService.resetState()
+                IsoDownloadService.start(getApplication(), url, isoFile)
+
+                val finalDownload = IsoDownloadService.downloadState.first { bg ->
+                    if (bg.active) {
+                        val pct = if (bg.totalBytes > 0L) {
+                            (bg.bytesDownloaded.toFloat() / bg.totalBytes.toFloat()).coerceIn(0f, 1f)
+                        } else bg.progressPercent / 100f
+                        _installState.update {
+                            it.copy(
+                                stage = InstallStage.DOWNLOADING_ISO,
+                                stageProgress = pct,
+                                overallProgress = pct * 0.55f,
+                                bytesDownloaded = bg.bytesDownloaded,
+                                totalBytes = bg.totalBytes,
+                                speedBytesPerSec = bg.speedBytesPerSec,
+                                etaSeconds = bg.etaSeconds,
+                                statusDetail = bg.statusText.ifBlank { "Downloading official Windows 11 ISO..." }
+                            )
+                        }
                     }
+                    bg.completed || bg.failed
                 }
-                if (downloadResult.isFailure) {
-                    val msg = downloadResult.exceptionOrNull()?.message ?: "Download failed"
+
+                if (finalDownload.failed) {
                     failInstall(
-                        msg,
+                        finalDownload.errorMessage ?: "Download failed",
                         "Obtain a fresh link from https://www.microsoft.com/software-download/windows11 or pick a local official ISO."
                     )
                     return@launch
@@ -299,6 +307,7 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelInstall() {
+        IsoDownloadService.cancel(getApplication())
         installJob?.cancel()
         _currentScreen.value = AppScreen.PURPOSE
     }

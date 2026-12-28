@@ -1,11 +1,16 @@
 package com.projectpc.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.projectpc.app.model.AppScreen
+import com.projectpc.app.model.PcPurpose
 import com.projectpc.app.ui.screens.CompleteScreen
 import com.projectpc.app.ui.screens.DesktopScreen
 import com.projectpc.app.ui.screens.InstallScreen
@@ -30,6 +36,22 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val viewModel: SetupViewModel by viewModels()
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* User chose allow or deny; download service runs either way */ }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,12 +101,18 @@ class MainActivity : ComponentActivity() {
                                 onIsoUrlChange = viewModel::updateIsoUrl,
                                 onSha256Change = viewModel::updateExpectedSha256,
                                 onLocalIsoPicked = viewModel::importLocalIso,
-                                onContinue = viewModel::startInstallation
+                                onContinue = {
+                                    requestNotificationPermissionIfNeeded()
+                                    viewModel.startInstallation()
+                                }
                             )
 
                             AppScreen.INSTALL -> InstallScreen(
                                 state = installState,
-                                onRetry = viewModel::startInstallation,
+                                onRetry = {
+                                    requestNotificationPermissionIfNeeded()
+                                    viewModel.startInstallation()
+                                },
                                 onBack = viewModel::cancelInstall
                             )
 
@@ -97,6 +125,7 @@ class MainActivity : ComponentActivity() {
                                 vncClient = viewModel.vncClient,
                                 vmRuntimeState = vmRuntimeState,
                                 vmLogs = vmLogs,
+                                isGamingProfile = selectedPurpose == PcPurpose.GAMING,
                                 onReconnect = viewModel::reconnectVnc,
                                 onReboot = viewModel::rebootVm,
                                 onShutdown = viewModel::shutdownVm,

@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SportsEsports
+import com.projectpc.app.ui.components.GamingOverlayControls
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -60,6 +62,7 @@ fun DesktopScreen(
     vncClient: VncClient,
     vmRuntimeState: VmRuntimeState,
     vmLogs: List<String>,
+    isGamingProfile: Boolean = false,
     onReconnect: () -> Unit,
     onReboot: () -> Unit,
     onShutdown: () -> Unit,
@@ -75,6 +78,7 @@ fun DesktopScreen(
 
     var fullscreen by remember { mutableStateOf(false) }
     var showPowerMenu by remember { mutableStateOf(false) }
+    var showGameControls by remember { mutableStateOf(isGamingProfile) }
     var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
 
     DisposableEffect(fullscreen) {
@@ -179,6 +183,11 @@ fun DesktopScreen(
             }
         }
 
+        // On-screen gaming controller overlay (auto-shown for "For gaming" profile)
+        if (showGameControls) {
+            GamingOverlayControls(vncClient = vncClient)
+        }
+
         // Compact floating toolbar
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -192,6 +201,13 @@ fun DesktopScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
+                IconButton(onClick = { showGameControls = !showGameControls }) {
+                    Icon(
+                        Icons.Default.SportsEsports,
+                        contentDescription = "Gaming Controls",
+                        tint = if (showGameControls) Color(0xFF60CDFF) else Color.White
+                    )
+                }
                 IconButton(onClick = { keyboardController?.show() }) {
                     Icon(Icons.Default.Keyboard, contentDescription = "Keyboard", tint = Color.White)
                 }

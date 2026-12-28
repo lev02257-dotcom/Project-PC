@@ -48,10 +48,13 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Project PC v1.0.0
+          tag_name: v1.1
+          name: Project PC v1.1
           body: |
-            Project PC Debug APK built automatically via GitHub Actions.
-            Download `app-debug.apk` below to install on Android 10+ (ARM64 recommended).
+            Project PC v1.1 (Debug APK)
+            - Background Windows 11 ISO downloading via Foreground Service
+            - Live download progress notification (%) with Android 13+ permission prompt
+            - On-screen gaming controller overlay (WASD, Space, Shift, Ctrl, Esc, E, Enter, LMB/RMB) for **For gaming** mode
+            - Toolbar toggle to show/hide gaming controls anytime
           files: app/build/outputs/apk/debug/*.apk
           make_latest: "true"
