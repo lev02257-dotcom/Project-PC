@@ -170,6 +170,9 @@ fun DesktopScreen(
                     ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
             )
             val isoPath = isoFile.absolutePath
+            val bundledEngine = File(
+                context.applicationInfo.nativeLibraryDir, "libqemu-system-aarch64.so"
+            ).exists()
             var exporting by remember { mutableStateOf(false) }
             var exportProgress by remember { mutableStateOf(0f) }
             val termuxPerm = "com.termux.permission.RUN_COMMAND"
@@ -232,48 +235,59 @@ fun DesktopScreen(
                                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
                                 )
                             }
-                            Text(
-                                text = "Termux: $termuxCmd",
-                                color = Color(0xFF60CDFF),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-                            )
+                            if (!bundledEngine) {
+                                Text(
+                                    text = "Termux: $termuxCmd",
+                                    color = Color(0xFF60CDFF),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                )
+                            }
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { runWithTermuxPermission { TermuxLauncher.grantTermuxStorage(context) } }
-                    ) { Text("Grant storage") }
-                    Button(
-                        onClick = { runWithTermuxPermission { TermuxLauncher.installQemuInTermux(context) } }
-                    ) { Text("Install QEMU") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !exporting,
-                        onClick = {
-                            exporting = true
-                            exportProgress = 0f
-                            scope.launch {
-                                val path = withContext(Dispatchers.IO) {
-                                    IsoExporter.export(context, isoFile) { p -> exportProgress = p }
-                                }
-                                exporting = false
-                                if (path == null) {
-                                    Toast.makeText(context, "Could not export ISO to shared storage", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "ISO exported: $path", Toast.LENGTH_LONG).show()
+                if (bundledEngine) {
+                    Text(
+                        text = "QEMU engine is bundled in this APK — no Termux needed.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF8CE99A)
+                    )
+                    Button(onClick = onReconnect) { Text("Start VM") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { runWithTermuxPermission { TermuxLauncher.grantTermuxStorage(context) } }
+                        ) { Text("Grant storage") }
+                        Button(
+                            onClick = { runWithTermuxPermission { TermuxLauncher.installQemuInTermux(context) } }
+                        ) { Text("Install QEMU") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !exporting,
+                            onClick = {
+                                exporting = true
+                                exportProgress = 0f
+                                scope.launch {
+                                    val path = withContext(Dispatchers.IO) {
+                                        IsoExporter.export(context, isoFile) { p -> exportProgress = p }
+                                    }
+                                    exporting = false
+                                    if (path == null) {
+                                        Toast.makeText(context, "Could not export ISO to shared storage", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(context, "ISO exported: $path", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
-                        }
-                    ) { Text(if (exporting) "Exporting ${(exportProgress * 100).toInt()}%" else "Export ISO") }
-                    Button(
-                        onClick = {
-                            runWithTermuxPermission {
-                                TermuxLauncher.startWindowsVmInTermux(context = context, isoPath = isoPath)
+                        ) { Text(if (exporting) "Exporting ${(exportProgress * 100).toInt()}%" else "Export ISO") }
+                        Button(
+                            onClick = {
+                                runWithTermuxPermission {
+                                    TermuxLauncher.startWindowsVmInTermux(context = context, isoPath = isoPath)
+                                }
                             }
-                        }
-                    ) { Text("Start VM") }
+                        ) { Text("Start VM") }
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(

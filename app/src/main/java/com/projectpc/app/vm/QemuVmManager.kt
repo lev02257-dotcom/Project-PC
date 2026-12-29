@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.net.Socket
 
@@ -24,6 +25,46 @@ class QemuVmManager(private val context: Context) {
 
     private var qemuProcess: Process? = null
     private var swtpmProcess: Process? = null
+
+    /**
+     * Extracts the bundled Termux-built QEMU shared libraries and UEFI firmware from
+     * APK assets into app-private storage. Termux is not required: the QEMU binaries
+     * shipped in jniLibs (nativeLibraryDir = exec_type) are executed directly and the
+     * libraries are exposed through LD_LIBRARY_PATH.
+     */
+    fun prepareBundledAssets(): Boolean {
+        val libsDir = File(context.filesDir, "qemu-libs").also { it.mkdirs() }
+        val firmwareDir = File(context.filesDir, "firmware").also { it.mkdirs() }
+        var libCount = 0
+        var fwCount = 0
+        try {
+            context.assets.list("qemu-libs")?.forEach { name ->
+                if (name.endsWith(".so") || ".so." in name) {
+                    context.assets.open("qemu-libs/$name").use { input ->
+                        FileOutputStream(File(libsDir, name)).use { output -> input.copyTo(output) }
+                    }
+                    libCount++
+                }
+            }
+            context.assets.list("firmware")?.forEach { name ->
+                if (name.endsWith(".fd")) {
+                    context.assets.open("firmware/$name").use { input ->
+                        FileOutputStream(File(firmwareDir, name)).use { output -> input.copyTo(output) }
+                    }
+                    fwCount++
+                }
+            }
+        } catch (e: Exception) {
+            appendLog("Asset extraction failed: ${e.message}")
+            return false
+        }
+        if (libCount > 0) appendLog("Extracted $libCount QEMU shared libraries")
+        if (fwCount > 0) appendLog("Extracted $fwCount UEFI firmware files")
+        return true
+    }
+
+    /** LD_LIBRARY_PATH pointing at the extracted bundled libraries (for qemu/swtpm). */
+    private fun bundledLibsDir(): File = File(context.filesDir, "qemu-libs")
 
     fun getVmRootDir(): File {
         val base = context.getExternalFilesDir("vms") ?: File(context.filesDir, "vms")
@@ -73,8 +114,11 @@ class QemuVmManager(private val context: Context) {
         val candidates = when (arch) {
             TargetArchitecture.ARM64 -> listOf(
                 "${context.filesDir}/firmware/QEMU_EFI.fd",
+                "${context.filesDir}/firmware/edk2-aarch64-code.fd",
+                "${context.filesDir}/firmware/AAVMF_CODE.fd",
                 "${context.getExternalFilesDir("firmware")}/QEMU_EFI.fd",
-                "/data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd"
+                "/data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd",
+                "/data/data/com.termux/files/usr/share/qemu/edk2-aarch64-code.fd"
             )
             TargetArchitecture.X86_64 -> listOf(
                 "${context.filesDir}/firmware/OVMF_CODE.fd",
@@ -102,7 +146,9 @@ class QemuVmManager(private val context: Context) {
         try {
             val cmd = listOf(qemuImg.absolutePath, "create", "-f", "qcow2", diskFile.absolutePath, "${diskSizeGb}G")
             appendLog("Running: ${cmd.joinToString(" ")}")
-            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val pb = ProcessBuilder(cmd).redirectErrorStream(true)
+            pb.environment()["LD_LIBRARY_PATH"] = bundledLibsDir().absolutePath
+            val proc = pb.start()
             val output = BufferedReader(InputStreamReader(proc.inputStream)).readText()
             val exit = proc.waitFor()
             if (output.isNotBlank()) appendLog(output.trim())
@@ -172,6 +218,8 @@ class QemuVmManager(private val context: Context) {
         if (_state.value == VmRuntimeState.RUNNING) return@withContext Result.success(Unit)
         _state.value = VmRuntimeState.STARTING
 
+        prepareBundledAssets()
+
         val qemuBin = findQemuBinary(config.architecture)
         if (qemuBin == null) {
             val msg = "QEMU binary (${config.architecture.qemuBinary}) is not installed on this device."
@@ -193,7 +241,9 @@ class QemuVmManager(private val context: Context) {
                     "--tpm2", "--log", "level=1"
                 )
                 appendLog("Starting swtpm TPM 2.0: ${swtpmCmd.joinToString(" ")}")
-                swtpmProcess = ProcessBuilder(swtpmCmd).redirectErrorStream(true).start()
+                val swtpmPb = ProcessBuilder(swtpmCmd).redirectErrorStream(true)
+                swtpmPb.environment()["LD_LIBRARY_PATH"] = bundledLibsDir().absolutePath
+                swtpmProcess = swtpmPb.start()
             } catch (e: Exception) {
                 appendLog("swtpm failed to start: ${e.message}")
             }
@@ -204,7 +254,9 @@ class QemuVmManager(private val context: Context) {
         return@withContext try {
             val cmd = buildQemuCommand(config)
             appendLog("Starting QEMU: ${cmd.joinToString(" ")}")
-            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val qemuPb = ProcessBuilder(cmd).redirectErrorStream(true)
+            qemuPb.environment()["LD_LIBRARY_PATH"] = bundledLibsDir().absolutePath
+            val proc = qemuPb.start()
             qemuProcess = proc
             _state.value = VmRuntimeState.RUNNING
 

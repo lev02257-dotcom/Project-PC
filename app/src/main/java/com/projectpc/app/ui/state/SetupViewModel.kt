@@ -293,6 +293,12 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reconnectVnc() {
         viewModelScope.launch {
+            // If the bundled QEMU engine exists but the VM is not running, boot it first.
+            if (vmManager.state.value != VmRuntimeState.RUNNING &&
+                vmManager.findQemuBinary(_vmConfig.value.architecture) != null
+            ) {
+                vmManager.startVm(_vmConfig.value)
+            }
             vncClient.connect(_vmConfig.value.vncHost, _vmConfig.value.vncPort)
         }
     }

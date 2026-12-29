@@ -12,8 +12,8 @@ android {
         applicationId = "com.projectpc.app"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "1.8.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -49,6 +49,11 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Executable QEMU binaries shipped as *.so in jniLibs must be extracted
+            // to nativeLibraryDir on disk (Android 10+ W^X only allows exec there).
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
