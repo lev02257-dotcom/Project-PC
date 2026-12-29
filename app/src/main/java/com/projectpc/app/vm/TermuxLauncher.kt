@@ -29,35 +29,62 @@ object TermuxLauncher {
         sendShellCommand(context, script, background = false)
     }
 
+    /**
+     * One-time grant of shared-storage access inside Termux.
+     * Required so Termux can read `Download/ProjectPC/ProjectPC-windows11.iso`.
+     */
+    fun grantTermuxStorage(context: Context) {
+        sendShellCommand(context, "termux-setup-storage", background = false)
+    }
+
+    /**
+     * Boots Windows 11 inside Termux using **Termux's own private storage**.
+     *
+     * Android 11+ forbids Termux from touching `/storage/emulated/0/Android/data/<other package>`,
+     * so the qcow2 disk and the TPM state live in Termux's home directory and the ISO is read
+     * from shared storage (`Download/ProjectPC/ProjectPC-windows11.iso`), exported by Project PC.
+     */
     fun startWindowsVmInTermux(
         context: Context,
         isoPath: String,
-        diskPath: String,
-        tpmDir: String,
         ramMb: Int = 4096,
         cpuCores: Int = 4
     ) {
-        val script = buildString {
-            append("mkdir -p \"\$(dirname '$diskPath')\" '$tpmDir' && ")
-            append("if [ ! -f '$diskPath' ]; then qemu-img create -f qcow2 '$diskPath' 64G; fi && ")
-            append("EFI=\$(ls /data/data/com.termux/files/usr/share/qemu/edk2-aarch64-code.fd /data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd 2>/dev/null | head -n1) && ")
-            append("TPM_ARGS='' && ")
-            append("if command -v swtpm >/dev/null 2>&1; then rm -f '$tpmDir/swtpm-sock' && swtpm socket --tpmstate dir='$tpmDir' --ctrl type=unixio,path='$tpmDir/swtpm-sock' --tpm2 --daemon && TPM_ARGS=\"-chardev socket,id=chrtpm,path='$tpmDir/swtpm-sock' -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis-device,tpmdev=tpm0\"; fi && ")
-            append("qemu-system-aarch64 ")
-            append("-machine virt,gic-version=3 -accel tcg,thread=multi -cpu cortex-a76 ")
-            append("-smp $cpuCores -m $ramMb ")
-            append("-bios \"\$EFI\" ")
-            append("-drive file='$diskPath',format=qcow2,if=virtio ")
-            if (isoPath.isNotBlank()) {
-                append("-cdrom '$isoPath' -boot d ")
-            } else {
-                append("-boot c ")
-            }
-            append("-device qemu-xhci -device usb-kbd -device usb-tablet -device ramfb ")
-            append("-netdev user,id=net0 -device virtio-net-pci,netdev=net0 ")
-            append("\$TPM_ARGS ")
-            append("-vnc 127.0.0.1:0 -qmp tcp:127.0.0.1:4444,server,nowait")
-        }
+        val home = "/data/data/com.termux/files/home"
+        val vmDir = "$home/win11"
+        val disk = "$vmDir/win11.qcow2"
+        val tpmDir = "$vmDir/tpm"
+        val firmwareDir = "/data/data/com.termux/files/usr/share/qemu"
+        val aavmfDir = "/data/data/com.termux/files/usr/share/AAVMF"
+
+        val d = "${'$'}"
+        val script = """
+            set -e
+            mkdir -p '$vmDir' '$tpmDir'
+            ISO=""
+            for CAND in /sdcard/Download/ProjectPC/ProjectPC-windows11.iso /sdcard/Download/ProjectPC-windows11.iso /sdcard/Download/windows11.iso; do
+              if [ -f "${d}CAND" ]; then ISO="${d}CAND"; break; fi
+            done
+            if [ -z "${d}ISO" ]; then
+              echo "Project PC: Windows 11 ISO not found in shared storage."
+              echo "In Project PC tap 'Export ISO' first (or run 'termux-setup-storage')."
+              exit 1
+            fi
+            if [ ! -f '$disk' ]; then qemu-img create -f qcow2 '$disk' 64G; fi
+            EFI=""
+            for CAND in '$firmwareDir/edk2-aarch64-code.fd' '$aavmfDir/AAVMF_CODE.fd'; do
+              if [ -f "${d}CAND" ]; then EFI="${d}CAND"; break; fi
+            done
+            if [ -z "${d}EFI" ]; then echo "Project PC: ARM64 UEFI firmware not found in Termux."; exit 1; fi
+            TPM_ARGS=""
+            if command -v swtpm >/dev/null 2>&1; then
+              rm -f '$tpmDir/swtpm-sock'
+              swtpm socket --tpmstate dir='$tpmDir' --ctrl type=unixio,path='$tpmDir/swtpm-sock' --tpm2 --daemon
+              TPM_ARGS="-chardev socket,id=chrtpm,path=$tpmDir/swtpm-sock -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis-device,tpmdev=tpm0"
+            fi
+            echo "Project PC: booting Windows 11 (VNC on 127.0.0.1:5900)"
+            qemu-system-aarch64 -name "Project PC - Windows 11" -machine virt,gic-version=3 -accel tcg,thread=multi -cpu cortex-a76 -smp $cpuCores -m $ramMb -bios "${d}EFI" -drive file='$disk',format=qcow2,if=virtio,cache=writeback -cdrom "${d}ISO" -boot d -device qemu-xhci -device usb-kbd -device usb-tablet -device virtio-gpu-pci -netdev user,id=net0 -device virtio-net-pci,netdev=net0 ${d}TPM_ARGS -vnc 127.0.0.1:0 -qmp tcp:127.0.0.1:4444,server,nowait
+        """.trimIndent()
         sendShellCommand(context, script, background = false)
     }
 

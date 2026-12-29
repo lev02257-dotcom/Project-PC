@@ -67,9 +67,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.projectpc.app.model.VmRuntimeState
+import com.projectpc.app.system.IsoExporter
 import com.projectpc.app.vm.TermuxLauncher
 import com.projectpc.app.vm.VncClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun DesktopScreen(
@@ -161,8 +165,13 @@ fun DesktopScreen(
             )
         } else {
             val termuxCmd = "pkg update -y && pkg install -y qemu-system-aarch64-headless qemu-utils && (pkg install -y swtpm || true)"
-            val isoPath = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
-                ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
+            val isoFile = File(
+                context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
+                    ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
+            )
+            val isoPath = isoFile.absolutePath
+            var exporting by remember { mutableStateOf(false) }
+            var exportProgress by remember { mutableStateOf(0f) }
             val termuxPerm = "com.termux.permission.RUN_COMMAND"
             var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
             val termuxPermLauncher = rememberLauncherForActivityResult(
@@ -233,19 +242,35 @@ fun DesktopScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
+                        onClick = { runWithTermuxPermission { TermuxLauncher.grantTermuxStorage(context) } }
+                    ) { Text("Grant storage") }
+                    Button(
                         onClick = { runWithTermuxPermission { TermuxLauncher.installQemuInTermux(context) } }
                     ) { Text("Install QEMU") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !exporting,
+                        onClick = {
+                            exporting = true
+                            exportProgress = 0f
+                            scope.launch {
+                                val path = withContext(Dispatchers.IO) {
+                                    IsoExporter.export(context, isoFile) { p -> exportProgress = p }
+                                }
+                                exporting = false
+                                if (path == null) {
+                                    Toast.makeText(context, "Could not export ISO to shared storage", Toast.LENGTH_LONG).show()
+                                } else {
+                                    Toast.makeText(context, "ISO exported: $path", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    ) { Text(if (exporting) "Exporting ${(exportProgress * 100).toInt()}%" else "Export ISO") }
                     Button(
                         onClick = {
                             runWithTermuxPermission {
-                                val vmDir = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main" }
-                                    ?: "${context.filesDir.absolutePath}/vms/win11-main"
-                                TermuxLauncher.startWindowsVmInTermux(
-                                    context = context,
-                                    isoPath = isoPath,
-                                    diskPath = "$vmDir/win11.qcow2",
-                                    tpmDir = "$vmDir/tpm"
-                                )
+                                TermuxLauncher.startWindowsVmInTermux(context = context, isoPath = isoPath)
                             }
                         }
                     ) { Text("Start VM") }
