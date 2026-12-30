@@ -57,7 +57,15 @@ This repository includes `.github/workflows/android-build.yml`. Every push build
 
 ## How to Bundle QEMU / UEFI / swtpm
 
-Place compiled ARM64 binaries in one of the paths scanned automatically by `HardwareInspector` and `QemuVmManager`:
-- `app/src/main/jniLibs/arm64-v8a/` (`libqemu-system-aarch64.so`, `libqemu-img.so`, `libswtpm.so`)
-- Or inside app storage: `<filesDir>/bin/` and `<filesDir>/firmware/QEMU_EFI.fd`
-- Or via Termux on compatible devices (`/data/data/com.termux/files/usr/bin/`)
+`scripts/fetch-qemu-binaries.sh` downloads Termux-built ARM64 binaries (QEMU, qemu-img, swtpm, UEFI firmware) and packs them into the APK. It runs automatically in the GitHub Actions workflow, so released APKs boot Windows 11 **without Termux or any external setup**.
+
+Binaries are placed where `HardwareInspector` and `QemuVmManager` find them:
+- `app/src/main/jniLibs/arm64-v8a/` — `libqemu-system-aarch64.so`, `libqemu-img.so`, `libswtpm.so` (exec'd directly from `nativeLibraryDir`)
+- `app/src/main/assets/qemu-libs/` — shared libraries exposed via `LD_LIBRARY_PATH`
+- `app/src/main/assets/firmware/` — `QEMU_EFI.fd` UEFI firmware
+
+To run the script locally:
+```bash
+./scripts/fetch-qemu-binaries.sh
+gradle assembleDebug
+```

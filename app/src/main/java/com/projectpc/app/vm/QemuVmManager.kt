@@ -27,10 +27,10 @@ class QemuVmManager(private val context: Context) {
     private var swtpmProcess: Process? = null
 
     /**
-     * Extracts the bundled Termux-built QEMU shared libraries and UEFI firmware from
-     * APK assets into app-private storage. Termux is not required: the QEMU binaries
-     * shipped in jniLibs (nativeLibraryDir = exec_type) are executed directly and the
-     * libraries are exposed through LD_LIBRARY_PATH.
+     * Extracts the bundled QEMU shared libraries and UEFI firmware from APK assets
+     * into app-private storage. The QEMU binaries shipped in jniLibs
+     * (nativeLibraryDir = exec_type) are executed directly, and the libraries are
+     * exposed through LD_LIBRARY_PATH.
      */
     fun prepareBundledAssets(): Boolean {
         val libsDir = File(context.filesDir, "qemu-libs").also { it.mkdirs() }
@@ -82,32 +82,17 @@ class QemuVmManager(private val context: Context) {
     fun findQemuBinary(arch: TargetArchitecture): File? {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
         val name = arch.qemuBinary
-        val candidates = listOf(
-            "$nativeLibDir/lib$name.so",
-            "${context.filesDir}/bin/$name",
-            "/data/data/com.termux/files/usr/bin/$name"
-        )
-        return candidates.map(::File).firstOrNull { it.exists() && it.canExecute() }
+        return File("$nativeLibDir/lib$name.so").takeIf { it.exists() && it.canExecute() }
     }
 
     fun findQemuImgBinary(): File? {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
-        val candidates = listOf(
-            "$nativeLibDir/libqemu-img.so",
-            "${context.filesDir}/bin/qemu-img",
-            "/data/data/com.termux/files/usr/bin/qemu-img"
-        )
-        return candidates.map(::File).firstOrNull { it.exists() && it.canExecute() }
+        return File("$nativeLibDir/libqemu-img.so").takeIf { it.exists() && it.canExecute() }
     }
 
     fun findSwtpmBinary(): File? {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
-        val candidates = listOf(
-            "$nativeLibDir/libswtpm.so",
-            "${context.filesDir}/bin/swtpm",
-            "/data/data/com.termux/files/usr/bin/swtpm"
-        )
-        return candidates.map(::File).firstOrNull { it.exists() && it.canExecute() }
+        return File("$nativeLibDir/libswtpm.so").takeIf { it.exists() && it.canExecute() }
     }
 
     fun findUefiFirmware(arch: TargetArchitecture): File? {
@@ -116,14 +101,11 @@ class QemuVmManager(private val context: Context) {
                 "${context.filesDir}/firmware/QEMU_EFI.fd",
                 "${context.filesDir}/firmware/edk2-aarch64-code.fd",
                 "${context.filesDir}/firmware/AAVMF_CODE.fd",
-                "${context.getExternalFilesDir("firmware")}/QEMU_EFI.fd",
-                "/data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd",
-                "/data/data/com.termux/files/usr/share/qemu/edk2-aarch64-code.fd"
+                "${context.getExternalFilesDir("firmware")}/QEMU_EFI.fd"
             )
             TargetArchitecture.X86_64 -> listOf(
                 "${context.filesDir}/firmware/OVMF_CODE.fd",
-                "${context.getExternalFilesDir("firmware")}/OVMF_CODE.fd",
-                "/data/data/com.termux/files/usr/share/OVMF/OVMF_CODE.fd"
+                "${context.getExternalFilesDir("firmware")}/OVMF_CODE.fd"
             )
         }
         return candidates.map(::File).firstOrNull { it.exists() && it.canRead() }

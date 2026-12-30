@@ -56,14 +56,14 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.8
-          name: Project PC v1.8
+          tag_name: v1.9
+          name: Project PC v1.9
           body: |
-            Project PC v1.8 (Debug APK)
-            - **QEMU engine is now bundled inside the APK** — Windows 11 boots without Termux
+            Project PC v1.9 (Debug APK)
+            - **QEMU engine is bundled inside the APK** — Windows 11 boots without Termux
             - QEMU, qemu-img, swtpm (TPM 2.0) and ARM64 UEFI firmware are packaged via `scripts/fetch-qemu-binaries.sh` (Termux-built binaries, PT_INTERP patched to `/system/bin/linker64`)
             - Binaries ship in `jniLibs/arm64-v8a` and are exec'd directly from `nativeLibraryDir` (Android 10+ W^X); shared libs exposed via `LD_LIBRARY_PATH`
-            - Desktop screen now detects the bundled engine and shows a one-tap **Start VM** — no Termux install, no permissions, no external setup
-            - Termux remains only as a fallback when the engine is absent
+            - **All Termux paths, permissions and fallbacks have been removed** — no Termux install, no permissions, no external setup needed
+            - Desktop screen now shows a single **Start VM / Retry** button and diagnostic logs
           files: app/build/outputs/apk/debug/*.apk
           make_latest: "true"

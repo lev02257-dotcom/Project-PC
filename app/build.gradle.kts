@@ -12,8 +12,8 @@ android {
         applicationId = "com.projectpc.app"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.8.0"
+        versionCode = 10
+        versionName = "1.9.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

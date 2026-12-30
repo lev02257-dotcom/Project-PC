@@ -1,15 +1,8 @@
 package com.projectpc.app.ui.screens
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.view.WindowManager
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -67,13 +60,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.projectpc.app.model.VmRuntimeState
-import com.projectpc.app.system.IsoExporter
-import com.projectpc.app.vm.TermuxLauncher
 import com.projectpc.app.vm.VncClient
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 @Composable
 fun DesktopScreen(
@@ -164,38 +152,8 @@ fun DesktopScreen(
                     }
             )
         } else {
-            val termuxCmd = "pkg update -y && pkg install -y qemu-system-aarch64-headless qemu-utils && (pkg install -y swtpm || true)"
-            val isoFile = File(
-                context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
-                    ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
-            )
-            val isoPath = isoFile.absolutePath
-            val bundledEngine = File(
-                context.applicationInfo.nativeLibraryDir, "libqemu-system-aarch64.so"
-            ).exists()
-            var exporting by remember { mutableStateOf(false) }
-            var exportProgress by remember { mutableStateOf(0f) }
-            val termuxPerm = "com.termux.permission.RUN_COMMAND"
-            var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-            val termuxPermLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) {
-                    pendingAction?.invoke()
-                } else {
-                    Toast.makeText(context, "Termux permission denied. Use 'Copy cmd' instead.", Toast.LENGTH_LONG).show()
-                }
-                pendingAction = null
-            }
-            fun runWithTermuxPermission(action: () -> Unit) {
-                val granted = ContextCompat.checkSelfPermission(context, termuxPerm) == PackageManager.PERMISSION_GRANTED
-                if (granted) {
-                    action()
-                } else {
-                    pendingAction = action
-                    termuxPermLauncher.launch(termuxPerm)
-                }
-            }
+            val isoPath = context.getExternalFilesDir("vms")?.absolutePath?.let { "$it/win11-main/windows11.iso" }
+                ?: "${context.filesDir.absolutePath}/vms/win11-main/windows11.iso"
 
             Column(
                 modifier = Modifier
@@ -205,7 +163,7 @@ fun DesktopScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "QEMU runtime required to boot Windows 11",
+                    text = "Waiting for Windows 11 VM...",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White
                 )
@@ -214,7 +172,7 @@ fun DesktopScreen(
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     color = Color(0xFF9CDCFE)
                 )
-                if (lastError != null && vmRuntimeState == VmRuntimeState.RUNNING) {
+                if (lastError != null) {
                     Text(
                         text = "VNC: $lastError",
                         style = MaterialTheme.typography.bodyMedium,
@@ -228,78 +186,18 @@ fun DesktopScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            vmLogs.distinct().takeLast(4).forEach { line ->
+                            vmLogs.distinct().takeLast(5).forEach { line ->
                                 Text(
                                     text = line,
                                     color = Color(0xFFD0D0D0),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
                                 )
                             }
-                            if (!bundledEngine) {
-                                Text(
-                                    text = "Termux: $termuxCmd",
-                                    color = Color(0xFF60CDFF),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-                                )
-                            }
                         }
                     }
                 }
-                if (bundledEngine) {
-                    Text(
-                        text = "QEMU engine is bundled in this APK — no Termux needed.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF8CE99A)
-                    )
-                    Button(onClick = onReconnect) { Text("Start VM") }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { runWithTermuxPermission { TermuxLauncher.grantTermuxStorage(context) } }
-                        ) { Text("Grant storage") }
-                        Button(
-                            onClick = { runWithTermuxPermission { TermuxLauncher.installQemuInTermux(context) } }
-                        ) { Text("Install QEMU") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = !exporting,
-                            onClick = {
-                                exporting = true
-                                exportProgress = 0f
-                                scope.launch {
-                                    val path = withContext(Dispatchers.IO) {
-                                        IsoExporter.export(context, isoFile) { p -> exportProgress = p }
-                                    }
-                                    exporting = false
-                                    if (path == null) {
-                                        Toast.makeText(context, "Could not export ISO to shared storage", Toast.LENGTH_LONG).show()
-                                    } else {
-                                        Toast.makeText(context, "ISO exported: $path", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            }
-                        ) { Text(if (exporting) "Exporting ${(exportProgress * 100).toInt()}%" else "Export ISO") }
-                        Button(
-                            onClick = {
-                                runWithTermuxPermission {
-                                    TermuxLauncher.startWindowsVmInTermux(context = context, isoPath = isoPath)
-                                }
-                            }
-                        ) { Text("Start VM") }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("Termux QEMU command", termuxCmd))
-                            Toast.makeText(context, "Termux command copied", Toast.LENGTH_SHORT).show()
-                        }
-                    ) { Text("Copy cmd") }
-                    Button(onClick = onReconnect) { Text("Retry VNC") }
-                    Button(onClick = onBack) { Text("Back") }
-                }
+                Button(onClick = onReconnect) { Text("Start VM / Retry") }
+                Button(onClick = onBack) { Text("Back") }
             }
         }
 

@@ -34,23 +34,18 @@ class HardwareInspector(private val context: Context) {
         val qemuBin = findExecutable(
             listOf(
                 "$nativeLibDir/libqemu-system-aarch64.so",
-                "$nativeLibDir/libqemu-system-x86_64.so",
-                "${context.filesDir}/bin/qemu-system-aarch64",
-                "/data/data/com.termux/files/usr/bin/qemu-system-aarch64"
+                "$nativeLibDir/libqemu-system-x86_64.so"
             )
         )
         val swtpmBin = findExecutable(
             listOf(
-                "$nativeLibDir/libswtpm.so",
-                "${context.filesDir}/bin/swtpm",
-                "/data/data/com.termux/files/usr/bin/swtpm"
+                "$nativeLibDir/libswtpm.so"
             )
         )
         val uefiFile = findExistingFile(
             listOf(
                 "${context.filesDir}/firmware/QEMU_EFI.fd",
-                "${context.getExternalFilesDir("firmware")}/QEMU_EFI.fd",
-                "/data/data/com.termux/files/usr/share/AAVMF/AAVMF_CODE.fd"
+                "${context.getExternalFilesDir("firmware")}/QEMU_EFI.fd"
             )
         )
 
@@ -75,7 +70,7 @@ class HardwareInspector(private val context: Context) {
             warnings += "/dev/kvm is not accessible. Software emulation (TCG) will be used and is significantly slower than hardware virtualization."
         }
         if (qemuBin == null) {
-            warnings += "QEMU runtime binary is not yet installed in this app. Install QEMU (see README) to boot the VM."
+            warnings += "QEMU runtime binary is not yet bundled in this APK build. Rebuild with scripts/fetch-qemu-binaries.sh (see README)."
         }
         if (swtpmBin == null) {
             warnings += "swtpm (TPM 2.0 emulator) was not found. Windows 11 requires TPM 2.0."
